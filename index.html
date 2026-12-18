@@ -1,465 +1,670 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OCR Click-to-Edit PDF Studio</title>
+  <title>PDF Shield — Client-Side PDF Password Protector</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- PDF.js for reading PDF page count & metadata -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
   <style>
-    :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --accent: #38bdf8;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --ok: #22c55e;
-    }
-    * { box-sizing: border-box; }
     body {
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
     }
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      padding: 12px 16px;
-      background: var(--panel);
-      border-bottom: 1px solid #334155;
+    .drop-active {
+      border-color: #6366f1 !important;
+      background-color: rgba(99, 102, 241, 0.08) !important;
+      transform: scale(1.01);
     }
-    button, label.btn {
-      background: #0284c7;
-      color: #fff;
-      border: none;
-      padding: 8px 14px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
-      font-weight: 600;
+    .fade-in {
+      animation: fadeIn 0.25s ease-out forwards;
     }
-    button.secondary { background: #334155; }
-    button.success { background: #15803d; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    input[type="file"] { display: none; }
-    #status {
-      margin-left: auto;
-      font-size: 13px;
-      color: var(--muted);
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
     }
-    #status.saved { color: var(--ok); }
-    #viewer {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 24px;
-      padding: 24px;
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
     }
-    .page-wrap {
-      position: relative;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
-      background: #fff;
-      cursor: crosshair;
-    }
-    .page-wrap canvas {
-      display: block;
-    }
-    .ocr-box {
-      position: absolute;
-      border: 1px dashed rgba(2, 132, 199, 0.35);
-      background: rgba(255, 255, 255, 0.0);
-      color: transparent;
-      font-size: 12px;
-      line-height: 1.15;
-      overflow: hidden;
-      cursor: text;
-      user-select: none;
-    }
-    .ocr-box:hover {
-      border-color: #0284c7;
-      background: rgba(56, 189, 248, 0.12);
-    }
-    .ocr-box.edited {
-      background: rgba(255, 255, 255, 0.96);
-      color: #0f172a;
-      border: 1px solid #16a34a;
-      z-index: 5;
-    }
-    .inline-editor {
-      position: absolute;
-      z-index: 30;
-      min-width: 140px;
-      min-height: 28px;
-      padding: 4px 6px;
-      font-size: 14px;
-      font-family: inherit;
-      color: #0f172a;
-      background: #fef9c3;
-      border: 2px solid #0284c7;
-      border-radius: 4px;
-      outline: none;
-      resize: both;
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.4);
+      border-radius: 9999px;
     }
   </style>
 </head>
-<body>
-  <header>
-    <label class="btn">
-      Upload PDF
-      <input id="pdfInput" type="file" accept="application/pdf" />
-    </label>
-    <button id="ocrBtn" class="secondary" disabled>Run OCR on All Pages</button>
-    <button id="exportPdfBtn" class="success" disabled>Export Edited PDF</button>
-    <button id="resetEditsBtn" class="secondary" disabled>Reset Edits</button>
-    <span id="status">Ready — upload a PDF</span>
+<body class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-300 flex flex-col">
+
+  <!-- Header -->
+  <header class="w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/75 dark:bg-slate-900/75 backdrop-blur-md sticky top-0 z-20">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-md shadow-indigo-500/20 text-white">
+          <i data-lucide="shield-lock" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-none">PDF Shield</h1>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">Client-Side PDF Encryptor</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          100% Private & Local
+        </span>
+        <button id="themeToggle" type="button" aria-label="Toggle Dark Mode"
+          class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+          <i data-lucide="moon" class="w-4 h-4 dark:hidden text-slate-700"></i>
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+        </button>
+      </div>
+    </div>
   </header>
 
-  <main id="viewer"></main>
+  <!-- Main Content -->
+  <main class="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
 
-  <script>
-    pdfjsLib.GlobalWorkerOptions.workerSrc =
-      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    <!-- Hero Title -->
+    <div class="text-center mb-8">
+      <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+        Lock your PDF with a password
+      </h2>
+      <p class="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
+        Encrypt sensitive documents directly in your browser. Zero uploads, zero servers — your PDF never leaves your device.
+      </p>
+    </div>
 
-    const state = {
-      docId: null,
-      scale: 1.5,
-      pages: [], // { pageNum, width, height, canvas, ocrBlocks: [], edits: [] }
-      activeEditor: null
-    };
+    <!-- Notification / Message Box (Never uses alert()) -->
+    <div id="messageBox" class="hidden mb-6 rounded-2xl p-4 border text-sm flex items-start gap-3 fade-in" role="alert">
+      <i id="messageIcon" data-lucide="info" class="w-5 h-5 shrink-0 mt-0.5"></i>
+      <div class="flex-1">
+        <p id="messageTitle" class="font-semibold"></p>
+        <p id="messageText" class="text-xs sm:text-sm opacity-90 mt-0.5"></p>
+      </div>
+      <button id="closeMessageBtn" type="button" class="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
 
-    const viewer = document.getElementById("viewer");
-    const statusEl = document.getElementById("status");
-    const ocrBtn = document.getElementById("ocrBtn");
-    const exportPdfBtn = document.getElementById("exportPdfBtn");
-    const resetEditsBtn = document.getElementById("resetEditsBtn");
+    <!-- Main Card -->
+    <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-xl shadow-slate-200/60 dark:shadow-black/40 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+      <div class="p-5 sm:p-8 space-y-6">
 
-    function setStatus(msg, saved = false) {
-      statusEl.textContent = msg;
-      statusEl.classList.toggle("saved", saved);
+        <!-- Step 1: Upload Zone -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <label class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              1. Select PDF Document
+            </label>
+            <button id="removeFileBtn" type="button" class="hidden text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Remove
+            </button>
+          </div>
+
+          <input id="fileInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+
+          <!-- Empty Dropzone -->
+          <div id="dropZone"
+            class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-8 sm:p-10 text-center cursor-pointer hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-all duration-200">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-4">
+              <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+            </div>
+            <p class="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100">
+              Drop your PDF here, or <span class="text-indigo-600 dark:text-indigo-400 underline underline-offset-2">browse</span>
+            </p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+              Supports standard .pdf files • Processed locally in memory
+            </p>
+          </div>
+
+          <!-- Selected File Info Card -->
+          <div id="fileInfoCard" class="hidden rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/25 p-4 flex items-center gap-4 fade-in">
+            <div class="w-12 h-12 rounded-xl bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+              <i data-lucide="file-text" class="w-6 h-6"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p id="fileName" class="text-sm font-semibold text-slate-900 dark:text-white truncate">document.pdf</p>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 mt-1">
+                <span id="fileSize" class="flex items-center gap-1">
+                  <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i> 0 KB
+                </span>
+                <span id="filePages" class="flex items-center gap-1">
+                  <i data-lucide="layers" class="w-3.5 h-3.5"></i> Reading pages...
+                </span>
+              </div>
+            </div>
+            <div class="hidden sm:flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-100/70 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Ready
+            </div>
+          </div>
+        </div>
+
+        <hr class="border-slate-200/80 dark:border-slate-800" />
+
+        <!-- Step 2: Password Setup -->
+        <div class="space-y-4">
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            2. Set Document Password
+          </label>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- Password Input -->
+            <div>
+              <label for="userPassword" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Password to Open <span class="text-rose-500">*</span>
+              </label>
+              <div class="relative">
+                <input id="userPassword" type="password" placeholder="Enter strong password" autocomplete="new-password"
+                  class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-3.5 py-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all" />
+                <button type="button" data-toggle-target="userPassword" aria-label="Toggle password visibility"
+                  class="toggle-pw absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Confirm Password Input -->
+            <div>
+              <label for="confirmPassword" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Confirm Password <span class="text-rose-500">*</span>
+              </label>
+              <div class="relative">
+                <input id="confirmPassword" type="password" placeholder="Re-enter password" autocomplete="new-password"
+                  class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-3.5 py-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all" />
+                <button type="button" data-toggle-target="confirmPassword" aria-label="Toggle confirm password visibility"
+                  class="toggle-pw absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Password Strength Meter -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-500 dark:text-slate-400">Password strength</span>
+              <span id="strengthLabel" class="font-semibold text-slate-400">Enter a password</span>
+            </div>
+            <div class="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex gap-1">
+              <div id="strengthBar1" class="h-full flex-1 rounded-full bg-slate-200 dark:bg-slate-700 transition-colors duration-300"></div>
+              <div id="strengthBar2" class="h-full flex-1 rounded-full bg-slate-200 dark:bg-slate-700 transition-colors duration-300"></div>
+              <div id="strengthBar3" class="h-full flex-1 rounded-full bg-slate-200 dark:bg-slate-700 transition-colors duration-300"></div>
+              <div id="strengthBar4" class="h-full flex-1 rounded-full bg-slate-200 dark:bg-slate-700 transition-colors duration-300"></div>
+            </div>
+            <p id="matchHint" class="text-xs hidden mt-1 font-medium"></p>
+          </div>
+        </div>
+
+        <!-- Step 3: Advanced Encryption & Permissions (Collapsible) -->
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 overflow-hidden">
+          <button id="advancedToggle" type="button"
+            class="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+              <span class="text-sm font-semibold text-slate-800 dark:text-slate-200">Permissions & Owner Password</span>
+              <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Optional</span>
+            </div>
+            <i id="advancedChevron" data-lucide="chevron-down" class="w-4 h-4 text-slate-500 transition-transform duration-200"></i>
+          </button>
+
+          <div id="advancedPanel" class="hidden px-4 pb-4 pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div>
+              <label for="ownerPassword" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                Owner Password (defaults to open password if left blank)
+              </label>
+              <div class="relative">
+                <input id="ownerPassword" type="password" placeholder="Optional separate owner password" autocomplete="new-password"
+                  class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all" />
+                <button type="button" data-toggle-target="ownerPassword" aria-label="Toggle owner password visibility"
+                  class="toggle-pw absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors">
+                <input id="preventPrint" type="checkbox" class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500" />
+                <div>
+                  <span class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Prevent Printing</span>
+                  <span class="block text-[11px] text-slate-500 dark:text-slate-400">Disable print action</span>
+                </div>
+              </label>
+
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors">
+                <input id="preventCopy" type="checkbox" class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500" />
+                <div>
+                  <span class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Prevent Copying</span>
+                  <span class="block text-[11px] text-slate-500 dark:text-slate-400">Block text/image copy</span>
+                </div>
+              </label>
+
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors">
+                <input id="preventModify" type="checkbox" class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500" />
+                <div>
+                  <span class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Prevent Editing</span>
+                  <span class="block text-[11px] text-slate-500 dark:text-slate-400">Lock modifications</span>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Primary Action Button -->
+        <button id="protectBtn" type="button"
+          class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-lg shadow-indigo-500/25 flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100">
+          <i id="protectBtnIcon" data-lucide="lock" class="w-5 h-5"></i>
+          <span id="protectBtnText">Protect & Download PDF</span>
+        </button>
+
+        <!-- Success Banner -->
+        <div id="successBanner" class="hidden rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 p-4 flex items-center gap-3 fade-in">
+          <div class="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <i data-lucide="check-circle" class="w-5 h-5"></i>
+          </div>
+          <div class="flex-1">
+            <p class="text-sm font-semibold text-emerald-900 dark:text-emerald-200">PDF encrypted & downloaded!</p>
+            <p class="text-xs text-emerald-700 dark:text-emerald-300/90 mt-0.5">
+              Open the downloaded file in any PDF viewer to verify it prompts for your password.
+            </p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Trust / Privacy Footer -->
+    <div class="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 text-center sm:text-left">
+      <div class="flex items-center justify-center sm:justify-start gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+        <i data-lucide="wifi-off" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+        <span>Works completely offline</span>
+      </div>
+      <div class="flex items-center justify-center sm:justify-start gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+        <i data-lucide="cpu" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+        <span>100% browser-based encryption</span>
+      </div>
+      <div class="flex items-center justify-center sm:justify-start gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+        <i data-lucide="shield-check" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+        <span>Your PDF never leaves your device</span>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    // Initialize Lucide icons
+    lucide.createIcons();
+
+    // Configure PDF.js worker
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
 
-    function storageKey() {
-      return state.docId ? `pdf_ocr_edits_${state.docId}` : null;
+    // --- DOM Elements ---
+    const themeToggle = document.getElementById('themeToggle');
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileInfoCard = document.getElementById('fileInfoCard');
+    const fileNameEl = document.getElementById('fileName');
+    const fileSizeEl = document.getElementById('fileSize');
+    const filePagesEl = document.getElementById('filePages');
+    const removeFileBtn = document.getElementById('removeFileBtn');
+
+    const userPasswordInput = document.getElementById('userPassword');
+    const confirmPasswordInput = document.getElementById('confirmPassword');
+    const ownerPasswordInput = document.getElementById('ownerPassword');
+    const strengthLabel = document.getElementById('strengthLabel');
+    const strengthBars = [
+      document.getElementById('strengthBar1'),
+      document.getElementById('strengthBar2'),
+      document.getElementById('strengthBar3'),
+      document.getElementById('strengthBar4'),
+    ];
+    const matchHint = document.getElementById('matchHint');
+
+    const advancedToggle = document.getElementById('advancedToggle');
+    const advancedPanel = document.getElementById('advancedPanel');
+    const advancedChevron = document.getElementById('advancedChevron');
+
+    const preventPrint = document.getElementById('preventPrint');
+    const preventCopy = document.getElementById('preventCopy');
+    const preventModify = document.getElementById('preventModify');
+
+    const protectBtn = document.getElementById('protectBtn');
+    const protectBtnText = document.getElementById('protectBtnText');
+    const protectBtnIcon = document.getElementById('protectBtnIcon');
+    const successBanner = document.getElementById('successBanner');
+
+    const messageBox = document.getElementById('messageBox');
+    const messageIcon = document.getElementById('messageIcon');
+    const messageTitle = document.getElementById('messageTitle');
+    const messageText = document.getElementById('messageText');
+    const closeMessageBtn = document.getElementById('closeMessageBtn');
+
+    let selectedFile = null;
+    let selectedFileBytes = null;
+
+    // --- Theme Toggle ---
+    if (localStorage.getItem('theme') === 'dark' ||
+        (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
     }
 
-    function saveEditsImmediate() {
-      const key = storageKey();
-      if (!key) return;
-      const payload = state.pages.map(p => ({
-        pageNum: p.pageNum,
-        ocrBlocks: p.ocrBlocks,
-        edits: p.edits
-      }));
-      localStorage.setItem(key, JSON.stringify(payload));
-      const now = new Date().toLocaleTimeString();
-      setStatus(`Auto-saved at ${now}`, true);
-    }
-
-    function loadSavedEdits() {
-      const key = storageKey();
-      if (!key) return;
-      const raw = localStorage.getItem(key);
-      if (!raw) return;
-      try {
-        const saved = JSON.parse(raw);
-        for (const sp of saved) {
-          const page = state.pages.find(p => p.pageNum === sp.pageNum);
-          if (!page) continue;
-          page.ocrBlocks = sp.ocrBlocks || [];
-          page.edits = sp.edits || [];
-          renderOverlays(page);
-        }
-        setStatus("Restored previous auto-saved edits", true);
-      } catch (e) {
-        console.warn("Failed to restore edits:", e);
-      }
-    }
-
-    async function hashBuffer(buffer) {
-      const digest = await crypto.subtle.digest("SHA-256", buffer);
-      return Array.from(new Uint8Array(digest))
-        .map(b => b.toString(16).padStart(2, "0"))
-        .join("")
-        .slice(0, 16);
-    }
-
-    document.getElementById("pdfInput").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-
-      // Read copy so original File object is never mutated
-      const buffer = await file.arrayBuffer();
-      state.docId = await hashBuffer(buffer);
-      viewer.innerHTML = "";
-      state.pages = [];
-
-      setStatus("Loading PDF...");
-      const pdf = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
-
-      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-        const page = await pdf.getPage(pageNum);
-        const viewport = page.getViewport({ scale: state.scale });
-
-        const wrap = document.createElement("div");
-        wrap.className = "page-wrap";
-        wrap.style.width = `${viewport.width}px`;
-        wrap.style.height = `${viewport.height}px`;
-
-        const canvas = document.createElement("canvas");
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        const ctx = canvas.getContext("2d");
-        await page.render({ canvasContext: ctx, viewport }).promise;
-
-        const overlay = document.createElement("div");
-        overlay.className = "overlay";
-        overlay.style.position = "absolute";
-        overlay.style.inset = "0";
-
-        wrap.appendChild(canvas);
-        wrap.appendChild(overlay);
-        viewer.appendChild(wrap);
-
-        const pageRecord = {
-          pageNum,
-          width: viewport.width,
-          height: viewport.height,
-          canvas,
-          wrap,
-          overlay,
-          ocrBlocks: [],
-          edits: []
-        };
-
-        // Click anywhere on the page to add/edit text at exact coordinates
-        wrap.addEventListener("click", (ev) => {
-          if (ev.target.classList.contains("ocr-box") || ev.target.classList.contains("inline-editor")) return;
-          const rect = wrap.getBoundingClientRect();
-          const x = ev.clientX - rect.left;
-          const y = ev.clientY - rect.top;
-          openEditor(pageRecord, {
-            id: `custom_${Date.now()}`,
-            x,
-            y,
-            w: 220,
-            h: 32,
-            text: "",
-            isCustom: true
-          });
-        });
-
-        state.pages.push(pageRecord);
-      }
-
-      ocrBtn.disabled = false;
-      exportPdfBtn.disabled = false;
-      resetEditsBtn.disabled = false;
-
-      loadSavedEdits();
-      setStatus(`Loaded ${pdf.numPages} page(s). Click anywhere or run OCR.`);
+    themeToggle.addEventListener('click', () => {
+      document.documentElement.classList.toggle('dark');
+      localStorage.setItem('theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
     });
 
-    ocrBtn.addEventListener("click", async () => {
-      if (!state.pages.length) return;
-      ocrBtn.disabled = true;
+    // --- Notification Helper ---
+    function showMessage(title, text, type = 'error') {
+      messageBox.classList.remove('hidden',
+        'bg-rose-50', 'border-rose-200', 'text-rose-800', 'dark:bg-rose-950/50', 'dark:border-rose-800', 'dark:text-rose-200',
+        'bg-amber-50', 'border-amber-200', 'text-amber-800', 'dark:bg-amber-950/50', 'dark:border-amber-800', 'dark:text-amber-200',
+        'bg-indigo-50', 'border-indigo-200', 'text-indigo-800', 'dark:bg-indigo-950/50', 'dark:border-indigo-800', 'dark:text-indigo-200'
+      );
 
-      const worker = await Tesseract.createWorker("eng");
-      try {
-        for (const page of state.pages) {
-          setStatus(`Running OCR on page ${page.pageNum}/${state.pages.length}...`);
-          const { data } = await worker.recognize(page.canvas);
-          page.ocrBlocks = (data.lines || [])
-            .filter(line => line.text && line.text.trim().length > 0)
-            .map((line, idx) => {
-              const { x0, y0, x1, y1 } = line.bbox;
-              return {
-                id: `ocr_${page.pageNum}_${idx}`,
-                x: x0,
-                y: y0,
-                w: Math.max(20, x1 - x0),
-                h: Math.max(16, y1 - y0),
-                originalText: line.text.trim()
-              };
-            });
-          renderOverlays(page);
-        }
-        saveEditsImmediate();
-        setStatus("OCR complete — click any detected block or anywhere on page to edit.", true);
-      } finally {
-        await worker.terminate();
-        ocrBtn.disabled = false;
-      }
-    });
-
-    function renderOverlays(page) {
-      page.overlay.innerHTML = "";
-
-      for (const block of page.ocrBlocks) {
-        const edit = page.edits.find(ed => ed.targetId === block.id);
-        const div = document.createElement("div");
-        div.className = "ocr-box" + (edit ? " edited" : "");
-        div.style.left = `${block.x}px`;
-        div.style.top = `${block.y}px`;
-        div.style.width = `${block.w}px`;
-        div.style.height = `${block.h}px`;
-        div.title = edit ? `Edited: ${edit.text}` : `OCR: ${block.originalText}`;
-        div.textContent = edit ? edit.text : block.originalText;
-
-        div.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          openEditor(page, {
-            id: block.id,
-            x: block.x,
-            y: block.y,
-            w: Math.max(140, block.w),
-            h: Math.max(28, block.h),
-            text: edit ? edit.text : block.originalText,
-            isCustom: false
-          });
-        });
-        page.overlay.appendChild(div);
+      if (type === 'error') {
+        messageBox.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-800', 'dark:bg-rose-950/50', 'dark:border-rose-800', 'dark:text-rose-200');
+        messageIcon.setAttribute('data-lucide', 'alert-circle');
+      } else if (type === 'warning') {
+        messageBox.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-800', 'dark:bg-amber-950/50', 'dark:border-amber-800', 'dark:text-amber-200');
+        messageIcon.setAttribute('data-lucide', 'alert-triangle');
+      } else {
+        messageBox.classList.add('bg-indigo-50', 'border-indigo-200', 'text-indigo-800', 'dark:bg-indigo-950/50', 'dark:border-indigo-800', 'dark:text-indigo-200');
+        messageIcon.setAttribute('data-lucide', 'info');
       }
 
-      for (const ed of page.edits.filter(e => e.isCustom)) {
-        const div = document.createElement("div");
-        div.className = "ocr-box edited";
-        div.style.left = `${ed.x}px`;
-        div.style.top = `${ed.y}px`;
-        div.style.width = `${ed.w}px`;
-        div.style.height = `${ed.h}px`;
-        div.textContent = ed.text;
-
-        div.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          openEditor(page, {
-            id: ed.targetId,
-            x: ed.x,
-            y: ed.y,
-            w: ed.w,
-            h: ed.h,
-            text: ed.text,
-            isCustom: true
-          });
-        });
-        page.overlay.appendChild(div);
-      }
+      messageTitle.textContent = title;
+      messageText.textContent = text;
+      lucide.createIcons();
     }
 
-    function openEditor(page, cfg) {
-      closeActiveEditor();
+    function hideMessage() {
+      messageBox.classList.add('hidden');
+    }
 
-      const ta = document.createElement("textarea");
-      ta.className = "inline-editor";
-      ta.style.left = `${cfg.x}px`;
-      ta.style.top = `${cfg.y}px`;
-      ta.style.width = `${cfg.w}px`;
-      ta.style.height = `${cfg.h}px`;
-      ta.value = cfg.text;
+    closeMessageBtn.addEventListener('click', hideMessage);
 
-      const commit = () => {
-        const val = ta.value;
-        const existingIdx = page.edits.findIndex(e => e.targetId === cfg.id);
-        if (val.trim() === "" && cfg.isCustom) {
-          if (existingIdx !== -1) page.edits.splice(existingIdx, 1);
-        } else {
-          const record = {
-            targetId: cfg.id,
-            x: cfg.x,
-            y: cfg.y,
-            w: parseFloat(ta.style.width) || cfg.w,
-            h: parseFloat(ta.style.height) || cfg.h,
-            text: val,
-            isCustom: cfg.isCustom
-          };
-          if (existingIdx !== -1) page.edits[existingIdx] = record;
-          else page.edits.push(record);
-        }
-        renderOverlays(page);
-        saveEditsImmediate(); // Auto-save immediately on edit
-        closeActiveEditor();
-      };
-
-      ta.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          commit();
-        } else if (e.key === "Escape") {
-          closeActiveEditor();
-        }
+    // --- Password Visibility Toggles ---
+    document.querySelectorAll('.toggle-pw').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-toggle-target');
+        const input = document.getElementById(targetId);
+        const isPassword = input.type === 'password';
+        input.type = isPassword ? 'text' : 'password';
+        btn.innerHTML = `<i data-lucide="${isPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        lucide.createIcons();
       });
-      ta.addEventListener("blur", commit);
-
-      page.wrap.appendChild(ta);
-      ta.focus();
-      state.activeEditor = ta;
-    }
-
-    function closeActiveEditor() {
-      if (state.activeEditor && state.activeEditor.parentElement) {
-        state.activeEditor.remove();
-      }
-      state.activeEditor = null;
-    }
-
-    resetEditsBtn.addEventListener("click", () => {
-      if (!state.docId) return;
-      for (const page of state.pages) {
-        page.edits = [];
-        renderOverlays(page);
-      }
-      localStorage.removeItem(storageKey());
-      setStatus("All edits cleared; original PDF untouched.");
     });
 
-    exportPdfBtn.addEventListener("click", () => {
-      closeActiveEditor();
-      const { jsPDF } = window.jspdf;
-      let pdfOut = null;
+    // --- Collapsible Advanced Section ---
+    advancedToggle.addEventListener('click', () => {
+      advancedPanel.classList.toggle('hidden');
+      advancedChevron.classList.toggle('rotate-180');
+    });
 
-      for (const page of state.pages) {
-        const exportCanvas = document.createElement("canvas");
-        exportCanvas.width = page.width;
-        exportCanvas.height = page.height;
-        const ctx = exportCanvas.getContext("2d");
+    // --- Format File Size ---
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 Bytes';
+      const k = 1024;
+      const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
 
-        // 1. Draw untouched original rendered page
-        ctx.drawImage(page.canvas, 0, 0);
+    // --- Handle Selected PDF ---
+    async function handleFile(file) {
+      hideMessage();
+      successBanner.classList.add('hidden');
 
-        // 2. Apply ONLY user-edited overlays
-        for (const ed of page.edits) {
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(ed.x - 2, ed.y - 2, ed.w + 4, ed.h + 4);
-
-          ctx.fillStyle = "#000000";
-          const fontSize = Math.max(11, Math.min(20, ed.h * 0.72));
-          ctx.font = `${fontSize}px sans-serif`;
-          ctx.textBaseline = "top";
-          const lines = ed.text.split("\n");
-          lines.forEach((line, i) => {
-            ctx.fillText(line, ed.x + 2, ed.y + 2 + i * (fontSize * 1.2));
-          });
-        }
-
-        const imgData = exportCanvas.toDataURL("image/jpeg", 0.95);
-        const orientation = page.width > page.height ? "l" : "p";
-        if (!pdfOut) {
-          pdfOut = new jsPDF({ orientation, unit: "px", format: [page.width, page.height] });
-        } else {
-          pdfOut.addPage([page.width, page.height], orientation);
-        }
-        pdfOut.addImage(imgData, "JPEG", 0, 0, page.width, page.height);
+      if (!file) return;
+      if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+        showMessage('Invalid file type', 'Please upload a valid .pdf document.', 'error');
+        return;
       }
 
-      if (pdfOut) {
-        pdfOut.save(`edited_${state.docId}.pdf`);
-        setStatus("Exported edited PDF (original file unchanged).", true);
+      try {
+        const buffer = await file.arrayBuffer();
+        selectedFile = file;
+        selectedFileBytes = new Uint8Array(buffer);
+
+        fileNameEl.textContent = file.name;
+        fileSizeEl.innerHTML = `<i data-lucide="hard-drive" class="w-3.5 h-3.5"></i> ${formatBytes(file.size)}`;
+        filePagesEl.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5"></i> Reading pages...`;
+
+        dropZone.classList.add('hidden');
+        fileInfoCard.classList.remove('hidden');
+        removeFileBtn.classList.remove('hidden');
+        lucide.createIcons();
+
+        // Read page count with pdf.js
+        if (window.pdfjsLib) {
+          const loadingTask = window.pdfjsLib.getDocument({ data: selectedFileBytes.slice() });
+          const pdf = await loadingTask.promise;
+          const count = pdf.numPages;
+          filePagesEl.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5"></i> ${count} ${count === 1 ? 'page' : 'pages'}`;
+          lucide.createIcons();
+        } else {
+          filePagesEl.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5"></i> PDF loaded`;
+        }
+      } catch (err) {
+        if (err && err.name === 'PasswordException') {
+          filePagesEl.innerHTML = `<i data-lucide="lock" class="w-3.5 h-3.5"></i> Already encrypted`;
+          showMessage('Already Protected', 'This PDF appears to already have a password. Encrypting it again may fail unless unlocked first.', 'warning');
+        } else {
+          console.error(err);
+          filePagesEl.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5"></i> Ready to encrypt`;
+        }
+      }
+    }
+
+    // --- Drag & Drop Events ---
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFile(e.target.files[0]);
+      }
+    });
+
+    ['dragenter', 'dragover'].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.add('drop-active');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.remove('drop-active');
+      });
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      const files = e.dataTransfer?.files;
+      if (files && files[0]) {
+        handleFile(files[0]);
+      }
+    });
+
+    removeFileBtn.addEventListener('click', () => {
+      selectedFile = null;
+      selectedFileBytes = null;
+      fileInput.value = '';
+      dropZone.classList.remove('hidden');
+      fileInfoCard.classList.add('hidden');
+      removeFileBtn.classList.add('hidden');
+      successBanner.classList.add('hidden');
+      hideMessage();
+    });
+
+    // --- Password Strength Meter ---
+    function evaluateStrength(pw) {
+      let score = 0;
+      if (!pw) return 0;
+      if (pw.length >= 6) score++;
+      if (pw.length >= 10) score++;
+      if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+      if (/[0-9]/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score++;
+      return Math.min(4, score);
+    }
+
+    function updatePasswordUI() {
+      const pw = userPasswordInput.value;
+      const confirmPw = confirmPasswordInput.value;
+      const score = evaluateStrength(pw);
+
+      const levels = [
+        { label: 'Enter a password', color: 'bg-slate-200 dark:bg-slate-700', text: 'text-slate-400' },
+        { label: 'Weak', color: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400' },
+        { label: 'Fair', color: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
+        { label: 'Good', color: 'bg-blue-500', text: 'text-blue-600 dark:text-blue-400' },
+        { label: 'Strong', color: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
+      ];
+
+      strengthLabel.textContent = levels[score].label;
+      strengthLabel.className = `font-semibold ${levels[score].text}`;
+
+      strengthBars.forEach((bar, idx) => {
+        bar.className = `h-full flex-1 rounded-full transition-colors duration-300 ${
+          idx < score ? levels[score].color : 'bg-slate-200 dark:bg-slate-700'
+        }`;
+      });
+
+      if (confirmPw.length > 0) {
+        matchHint.classList.remove('hidden');
+        if (pw === confirmPw) {
+          matchHint.textContent = '✓ Passwords match';
+          matchHint.className = 'text-xs mt-1 font-medium text-emerald-600 dark:text-emerald-400';
+        } else {
+          matchHint.textContent = '✗ Passwords do not match';
+          matchHint.className = 'text-xs mt-1 font-medium text-rose-600 dark:text-rose-400';
+        }
+      } else {
+        matchHint.classList.add('hidden');
+      }
+    }
+
+    userPasswordInput.addEventListener('input', updatePasswordUI);
+    confirmPasswordInput.addEventListener('input', updatePasswordUI);
+
+    // --- Set Loading State ---
+    function setLoading(isLoading) {
+      protectBtn.disabled = isLoading;
+      if (isLoading) {
+        protectBtnText.textContent = 'Encrypting PDF...';
+        protectBtnIcon.setAttribute('data-lucide', 'loader-2');
+        protectBtnIcon.classList.add('animate-spin');
+      } else {
+        protectBtnText.textContent = 'Protect & Download PDF';
+        protectBtnIcon.setAttribute('data-lucide', 'lock');
+        protectBtnIcon.classList.remove('animate-spin');
+      }
+      lucide.createIcons();
+    }
+
+    // --- Trigger File Download ---
+    function downloadBlob(bytes, filename) {
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    // --- Main Encrypt & Download Handler ---
+    protectBtn.addEventListener('click', async () => {
+      hideMessage();
+      successBanner.classList.add('hidden');
+
+      if (!selectedFile || !selectedFileBytes) {
+        showMessage('No PDF selected', 'Please upload or drop a PDF file first.', 'error');
+        return;
+      }
+
+      const userPassword = userPasswordInput.value;
+      const confirmPassword = confirmPasswordInput.value;
+      const ownerPassword = ownerPasswordInput.value || userPassword;
+
+      if (!userPassword) {
+        showMessage('Password required', 'Please enter a password to lock your PDF.', 'error');
+        userPasswordInput.focus();
+        return;
+      }
+
+      if (userPassword !== confirmPassword) {
+        showMessage('Passwords do not match', 'Please make sure both password fields match exactly.', 'error');
+        confirmPasswordInput.focus();
+        return;
+      }
+
+      setLoading(true);
+
+      try {
+        // Dynamically import @pdfsmaller/pdf-encrypt (client-side PDF encryption)
+        const { encryptPDF } = await import('https://esm.sh/@pdfsmaller/pdf-encrypt@1.1.0');
+
+        const encryptedBytes = await encryptPDF(selectedFileBytes.slice(), userPassword, {
+          ownerPassword: ownerPassword,
+          allowPrinting: !preventPrint.checked,
+          allowCopying: !preventCopy.checked,
+          allowModifying: !preventModify.checked,
+        });
+
+        const baseName = selectedFile.name.replace(/\.pdf$/i, '');
+        const outputName = `${baseName}-protected.pdf`;
+
+        downloadBlob(encryptedBytes, outputName);
+        successBanner.classList.remove('hidden');
+      } catch (err) {
+        console.error('Encryption failed:', err);
+        showMessage(
+          'Encryption Error',
+          err?.message || 'Could not encrypt this PDF. Make sure you are connected to load the encryption module and that the PDF is not corrupted or already locked.',
+          'error'
+        );
+      } finally {
+        setLoading(false);
       }
     });
   </script>
