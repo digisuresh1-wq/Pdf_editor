@@ -175,10 +175,46 @@
 
         <hr class="border-slate-200/80 dark:border-slate-800" />
 
-        <!-- Step 2: Password Setup -->
+        <!-- Step 2: Rename Output & Encrypt Internal Metadata -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <label for="outputFileName" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              2. Output Filename & Metadata
+            </label>
+            <button id="randomNameBtn" type="button"
+              class="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 px-2.5 py-1 rounded-lg transition-colors cursor-pointer">
+              <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+              Random Name
+            </button>
+          </div>
+
+          <div class="flex items-stretch rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/80 overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-indigo-500 transition-all">
+            <input id="outputFileName" type="text" placeholder="renamed-document"
+              class="flex-1 bg-transparent px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none min-w-0" />
+            <span class="flex items-center px-3.5 bg-slate-100 dark:bg-slate-700/70 text-xs font-semibold text-slate-500 dark:text-slate-300 border-l border-slate-200 dark:border-slate-700 select-none">
+              .pdf
+            </span>
+          </div>
+
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors">
+            <input id="encryptMetadata" type="checkbox" checked class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500" />
+            <div class="flex-1">
+              <span class="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Overwrite & encrypt internal PDF title/metadata with this filename
+              </span>
+              <span class="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                PDF viewers often show the internal Title metadata at the password prompt instead of the filename. Enabling this replaces Title & strips Author/Subject/Keywords/Creator/Producer before encryption.
+              </span>
+            </div>
+          </label>
+        </div>
+
+        <hr class="border-slate-200/80 dark:border-slate-800" />
+
+        <!-- Step 3: Password Setup -->
         <div class="space-y-4">
           <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            2. Set Document Password
+            3. Set Document Password
           </label>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -344,6 +380,10 @@
     const filePagesEl = document.getElementById('filePages');
     const removeFileBtn = document.getElementById('removeFileBtn');
 
+    const outputFileNameInput = document.getElementById('outputFileName');
+    const randomNameBtn = document.getElementById('randomNameBtn');
+    const encryptMetadataCheckbox = document.getElementById('encryptMetadata');
+
     const userPasswordInput = document.getElementById('userPassword');
     const confirmPasswordInput = document.getElementById('confirmPassword');
     const ownerPasswordInput = document.getElementById('ownerPassword');
@@ -466,6 +506,10 @@
         fileSizeEl.innerHTML = `<i data-lucide="hard-drive" class="w-3.5 h-3.5"></i> ${formatBytes(file.size)}`;
         filePagesEl.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5"></i> Reading pages...`;
 
+        // Pre-fill editable output filename (without .pdf)
+        const originalBaseName = file.name.replace(/\.pdf$/i, '');
+        outputFileNameInput.value = `${originalBaseName}-protected`;
+
         dropZone.classList.add('hidden');
         fileInfoCard.classList.remove('hidden');
         removeFileBtn.classList.remove('hidden');
@@ -527,12 +571,38 @@
       selectedFile = null;
       selectedFileBytes = null;
       fileInput.value = '';
+      outputFileNameInput.value = '';
       dropZone.classList.remove('hidden');
       fileInfoCard.classList.add('hidden');
       removeFileBtn.classList.add('hidden');
       successBanner.classList.add('hidden');
       hideMessage();
     });
+
+    // --- Generate Random / Obfuscated Filename ---
+    function generateRandomName() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let token = '';
+      for (let i = 0; i < 6; i++) {
+        token += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return `DOC_${token}_PROTECTED`;
+    }
+
+    randomNameBtn.addEventListener('click', () => {
+      outputFileNameInput.value = generateRandomName();
+      outputFileNameInput.focus();
+    });
+
+    // --- Sanitize Output Filename ---
+    function sanitizeFilename(rawName) {
+      const cleaned = rawName
+        .trim()
+        .replace(/\.pdf$/i, '')
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+        .trim();
+      return cleaned || generateRandomName();
+    }
 
     // --- Password Strength Meter ---
     function evaluateStrength(pw) {
@@ -641,18 +711,37 @@
       setLoading(true);
 
       try {
+        let bytesToEncrypt = selectedFileBytes.slice();
+        const rawBaseName = outputFileNameInput.value || selectedFile.name.replace(/\.pdf$/i, '');
+        const finalBaseName = sanitizeFilename(rawBaseName);
+        const outputName = `${finalBaseName}.pdf`;
+
+        // Overwrite internal PDF metadata with the renamed filename using pdf-lib
+        if (encryptMetadataCheckbox.checked) {
+          try {
+            const { PDFDocument } = await import('https://esm.sh/pdf-lib@1.17.1');
+            const pdfDoc = await PDFDocument.load(bytesToEncrypt, { ignoreEncryption: false });
+            pdfDoc.setTitle(finalBaseName);
+            pdfDoc.setAuthor('');
+            pdfDoc.setSubject('');
+            pdfDoc.setKeywords([]);
+            pdfDoc.setCreator('');
+            pdfDoc.setProducer('');
+            bytesToEncrypt = await pdfDoc.save();
+          } catch (metaErr) {
+            console.warn('Could not rewrite PDF metadata before encryption:', metaErr);
+          }
+        }
+
         // Dynamically import @pdfsmaller/pdf-encrypt (client-side PDF encryption)
         const { encryptPDF } = await import('https://esm.sh/@pdfsmaller/pdf-encrypt@1.1.0');
 
-        const encryptedBytes = await encryptPDF(selectedFileBytes.slice(), userPassword, {
+        const encryptedBytes = await encryptPDF(bytesToEncrypt, userPassword, {
           ownerPassword: ownerPassword,
           allowPrinting: !preventPrint.checked,
           allowCopying: !preventCopy.checked,
           allowModifying: !preventModify.checked,
         });
-
-        const baseName = selectedFile.name.replace(/\.pdf$/i, '');
-        const outputName = `${baseName}-protected.pdf`;
 
         downloadBlob(encryptedBytes, outputName);
         successBanner.classList.remove('hidden');
